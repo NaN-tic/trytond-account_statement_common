@@ -107,3 +107,39 @@ class Test(unittest.TestCase):
         line.description = "Bank Fees"
         statement.click('post')
         self.assertEqual(statement.state, 'posted')
+
+        journal_balance = StatementJournal(
+            name='Balance', journal=account_journal, account=cash,
+            validation='balance',
+            account_statement_origin_sequence=account_statement_origin_sequence)
+        journal_balance.save()
+        statement = Statement(name='Duplicate origins', journal=journal_balance,
+            start_balance=Decimal('100'), end_balance=Decimal('160'))
+        for amount in ('50', '-10', '20'):
+            origin = statement.origins.new()
+            origin.date = today
+            origin.amount = Decimal(amount)
+        statement.click('register')
+        charge, remaining, income = sorted(statement.origins,
+            key=lambda o: o.amount)
+        for origin in (income, remaining):
+            line = origin.lines.new()
+            line.account = expense
+            line.amount = origin.amount
+            origin.save()
+        income.click('cancel')
+        statement.reload()
+        self.assertEqual(statement.end_balance, Decimal('110'))
+        self.assertFalse(income.lines)
+        charge.click('cancel')
+        statement.reload()
+        self.assertEqual(statement.end_balance, Decimal('120'))
+        charge.click('register')
+        statement.reload()
+        self.assertEqual(statement.end_balance, Decimal('110'))
+        charge.click('cancel')
+        remaining.click('post')
+        statement.reload()
+        self.assertEqual(statement.start_balance, Decimal('100'))
+        self.assertEqual(statement.end_balance, Decimal('120'))
+        self.assertEqual(statement.state, 'posted')

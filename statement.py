@@ -930,15 +930,8 @@ class Origin(Workflow, metaclass=PoolMeta):
                         'account_statement_common.msg_review_cancel',
                         origins=', '.join(o.rec_name for o in cancelled)))
             cls.cancel(cancelled)
-        statements = {}
-        for origin in cancelled:
-            statement = origin.statement
-            if statement.start_date:
-                statements.setdefault(statement, Decimal(0))
-                statements[statement] += origin.amount
-        for statement, amount in statements.items():
-            statement.end_balance -= amount
-            statement.save()
+        for statement in {o.statement for o in cancelled
+                if o.statement.start_date}:
             if all(o.state in {'posted', 'cancelled'}
                     for o in statement.origins):
                 getattr(statement, 'validate_%s' % statement.validation)()
@@ -2329,6 +2322,7 @@ class Origin(Workflow, metaclass=PoolMeta):
         pool = Pool()
         Statement = pool.get('account.statement')
 
+        cls._adjust_statement_balances(origins, 1)
         # Control the statement state.
         # Statement is a required field in Origin class
         statements = [x.statement for x in origins
@@ -2398,13 +2392,31 @@ class Origin(Workflow, metaclass=PoolMeta):
 
     @classmethod
     @ModelView.button
-    @Workflow.transition('cancelled')
     def cancel(cls, origins):
-        pool = Pool()
-        StatementLine = pool.get('account.statement.line')
+        StatementLine = Pool().get('account.statement.line')
+        cancelled = cls._cancel(origins)
+        # For lines with an origin, the deletion check uses the origin state.
+        lines = [line for origin in cancelled for line in origin.lines]
+        if lines:
+            StatementLine.delete(lines)
 
-        lines = [x for origin in origins for x in origin.lines]
-        StatementLine.cancel_lines(lines)
+    @classmethod
+    @Workflow.transition('cancelled')
+    def _cancel(cls, origins):
+        cls._adjust_statement_balances(origins, -1)
+        return origins
+
+    @classmethod
+    def _adjust_statement_balances(cls, origins, sign):
+        Statement = Pool().get('account.statement')
+        amounts = {}
+        for origin in origins:
+            statement = origin.statement
+            if statement.end_balance is not None:
+                amounts[statement] = amounts.get(statement, ZERO) + origin.amount
+        for statement, amount in amounts.items():
+            statement.end_balance += sign * amount
+        Statement.save(list(amounts))
 
     @classmethod
     def find_same_related_origin(cls, origins):
