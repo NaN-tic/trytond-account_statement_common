@@ -4,7 +4,8 @@ from decimal import Decimal
 
 from proteus import Model, Wizard
 # from trytond.exceptions import StatementPostError
-from trytond.modules.account_statement.exceptions import StatementPostError
+from trytond.modules.account_statement.exceptions import (
+    StatementPostError, StatementValidateWarning)
 from trytond.modules.account.tests.tools import (
     create_chart, create_fiscalyear, get_accounts)
 from trytond.modules.account_invoice.tests.tools import (
@@ -29,7 +30,8 @@ class Test(unittest.TestCase):
         today = dt.date.today()
 
         # Activate modules
-        activate_modules('account_statement_common', create_company, create_chart)
+        config = activate_modules('account_statement_common', create_company,
+            create_chart)
 
         # Create fiscal year
         fiscalyear = set_fiscalyear_invoice_sequences(
@@ -143,3 +145,25 @@ class Test(unittest.TestCase):
         self.assertEqual(statement.start_balance, Decimal('100'))
         self.assertEqual(statement.end_balance, Decimal('120'))
         self.assertEqual(statement.state, 'posted')
+
+        line, = remaining.lines
+        self.assertIsNotNone(line.move)
+        Warning = Model.get('res.user.warning')
+        with self.assertRaises(StatementValidateWarning) as warning:
+            remaining.click('reopen')
+        Warning.skip(warning.exception.name, False, config.context)
+        remaining.click('reopen')
+        statement.reload()
+        self.assertEqual(remaining.state, 'registered')
+        reopened_line, = remaining.lines
+        self.assertEqual(reopened_line, line)
+        self.assertIsNone(reopened_line.move)
+        self.assertEqual(statement.state, 'draft')
+        self.assertEqual(statement.end_balance, Decimal('120'))
+
+        remaining.click('post')
+        statement.reload()
+        self.assertEqual(remaining.state, 'posted')
+        self.assertIsNotNone(remaining.lines[0].move)
+        self.assertEqual(statement.state, 'posted')
+        self.assertEqual(statement.end_balance, Decimal('120'))

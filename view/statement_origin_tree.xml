@@ -13,6 +13,7 @@ this repository contains the full copyright notices and license terms. -->
         <field name="state"/>
         <field name="review_state" optional="0"/>
         <button name="post"/>
+        <button name="reopen"/>
         <button name="cancel"/>
         <field name="remittance_information" tree_invisible="1"/>
         <button name="search_suggestions" tree_invisible="1"/>
