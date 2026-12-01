@@ -29,6 +29,7 @@
         <field name="state"/>
         <button name="cancel" icon="tryton-cancel"/>
         <button name="register" icon="tryton-forward"/>
+        <button name="reopen"/>
         <button name="search_suggestions" icon="tryton-search"/>
         <button name="post" icon="tryton-ok"/>
     </group>
