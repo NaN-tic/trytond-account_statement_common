@@ -12,6 +12,7 @@ def register():
         account.Move,
         account.MoveLine,
         account.Payment,
+        move.Move,
         journal.JournalWeight,
         journal.Journal,
         statement.Statement,
@@ -45,8 +46,4 @@ def register():
         statement_analytic.AnalyticAccountEntry,
         statement_analytic.AnalyticAccountOriginCreateStamentLineStart,
         depends=['analytic_account'],
-        module='account_statement_common', type_='model')
-    Pool.register(
-        move.Move,
-        depends=['account_es'],
         module='account_statement_common', type_='model')

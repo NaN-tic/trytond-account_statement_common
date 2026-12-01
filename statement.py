@@ -1001,8 +1001,14 @@ class Origin(Workflow, metaclass=PoolMeta):
                 ('registered', 'cancelled'),
                 ('cancelled', 'registered'),
                 ('posted', 'cancelled'),
+                ('posted', 'registered'),
                 ))
         cls._buttons.update({
+                'reopen': {
+                    'invisible': Eval('state') != 'posted',
+                    'depends': ['state'],
+                    'icon': 'tryton-undo',
+                    },
                 'mark_reviewed': {
                     'invisible': Eval('review_state') != 'discrepancy',
                     },
@@ -2408,12 +2414,24 @@ class Origin(Workflow, metaclass=PoolMeta):
 
     @classmethod
     @ModelView.button
-    @Workflow.transition('registered')
     def register(cls, origins):
-        pool = Pool()
-        Statement = pool.get('account.statement')
-
+        origins = [o for o in origins if o.state == 'cancelled']
         cls._adjust_statement_balances(origins, 1)
+        cls._register(origins)
+
+    @classmethod
+    @ModelView.button
+    def reopen(cls, origins):
+        StatementLine = Pool().get('account.statement.line')
+        origins = [o for o in origins if o.state == 'posted']
+        StatementLine.cancel_lines([line for o in origins for line in o.lines])
+        cls._register(origins)
+
+    @classmethod
+    @Workflow.transition('registered')
+    def _register(cls, origins):
+        Statement = Pool().get('account.statement')
+
         # Control the statement state.
         # Statement is a required field in Origin class
         statements = [x.statement for x in origins
