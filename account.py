@@ -56,7 +56,7 @@ class MoveLine(metaclass=PoolMeta):
         line_ids = [l.id for l in lines]
         result = {}.fromkeys(line_ids, None)
 
-        for sub_ids in grouped_slice(line_ids):
+        for sub_ids in grouped_slice(line_ids, count=1000):
             query = table.select(table.line, Max(Column(table, name[8:])),
                 where=((table.state != 'failed')
                     & reduce_ids(table.line, sub_ids)), group_by=table.line)
