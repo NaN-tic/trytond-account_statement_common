@@ -186,6 +186,14 @@ msgctxt "field:account.statement.origin,balance:"
 msgid "Balance"
 msgstr "Balanç"
 
+msgctxt "field:account.statement.origin,booking_date:"
+msgid "Booking Date"
+msgstr "Data de comptabilització"
+
+msgctxt "field:account.statement.origin,value_date:"
+msgid "Value Date"
+msgstr "Data valor"
+
 msgctxt "field:account.statement.origin,entry_reference:"
 msgid "Entry Reference"
 msgstr "Referència d'entrada"
