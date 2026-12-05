@@ -307,7 +307,8 @@ class Journal(metaclass=PoolMeta):
                     candidates.append((origin, differences))
             if review:
                 unmatched_new.difference_update(exact)
-                unmatched_new.difference_update(o for o, _ in candidates)
+                unmatched_new.difference_update(o for o, differences in candidates
+                    if 'amount' not in differences)
             if exact:
                 seen.update(o.id for o in exact)
                 seen.update(o.id for o, _ in candidates)
@@ -326,7 +327,10 @@ class Journal(metaclass=PoolMeta):
             Origin.save([incoming])
             self.set_number([incoming])
             created.append(incoming)
-            if review and not candidates:
+            # A reused reference with a different amount does not explain
+            # a missing payment of the same amount as the new arrival.
+            if review and all('amount' in differences for _, differences
+                    in candidates):
                 unmatched_new.add(incoming)
             existing.append(incoming)
             seen.add(incoming.id)
