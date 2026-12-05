@@ -174,6 +174,10 @@ class Statement(metaclass=PoolMeta):
                     )
         else:
             key = super()._group_key(line)
+        origin = line if isinstance(line, StatementOrigin) else line.origin
+        if origin and origin.booking_date:
+            key = tuple((name, origin.booking_date if name == 'date' else value)
+                for name, value in key)
         return key
 
     @classmethod
@@ -860,6 +864,8 @@ class Origin(Workflow, metaclass=PoolMeta):
 
     journal = fields.Function(fields.Many2One('account.statement.journal', 'Journal'),
             'get_journal', searcher='search_journal')
+    booking_date = fields.Function(fields.Date("Booking Date"), 'get_bank_date')
+    value_date = fields.Function(fields.Date("Value Date"), 'get_bank_date')
     entry_reference = fields.Char("Entry Reference", readonly=True)
     review_state = fields.Selection([
             ('pending', "Pending Review"),
@@ -938,6 +944,11 @@ class Origin(Workflow, metaclass=PoolMeta):
                 Statement.write([statement], {'state': 'posted'})
         cls.write(origins, {'review_state': 'reviewed'})
 
+    def get_bank_date(self, name):
+        value = (self.information or {}).get(name)
+        if value:
+            return datetime.strptime(value, '%Y-%m-%d').date()
+
     def review_differences(self, other):
         differences = []
         for name in ('entry_reference', 'date', 'amount'):
@@ -946,7 +957,9 @@ class Origin(Workflow, metaclass=PoolMeta):
         if self.information:
             incoming = other.information or {}
             if any(key not in incoming or incoming[key] != value
-                    for key, value in self.information.items()):
+                    for key, value in self.information.items()
+                    if key not in {'booking_date', 'value_date',
+                        'transaction_date'}):
                 differences.append('information')
         elif (self.description or None) != (other.description or None):
             differences.append('description')
@@ -2362,9 +2375,10 @@ class Origin(Workflow, metaclass=PoolMeta):
         for origin in origins:
             company = origin.statement.company
             for line in origin.lines:
-                key = company.id, line.date
+                date = origin.booking_date or line.date
+                key = company.id, date
                 if key not in periods:
-                    periods[key] = Period.find(company, date=line.date)
+                    periods[key] = Period.find(company, date=date)
         sequences = {
             period.move_sequence_used
             for period in periods.values()

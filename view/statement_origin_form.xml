@@ -7,6 +7,11 @@
     <field name="number"/>
     <label name="date"/>
     <field name="date"/>
+    <label name="booking_date"/>
+    <field name="booking_date"/>
+    <label name="value_date"/>
+    <field name="value_date"/>
+    <newline/>
 
     <label name="amount"/>
     <field name="amount"/>
