@@ -226,6 +226,8 @@ class Journal(metaclass=PoolMeta):
         if not review:
             statement.on_change_journal()
         statement.end_balance = Decimal(0)
+        if self.validation == 'number_of_lines':
+            statement.number_of_lines = 0
         if getattr(statement, 'start_balance', None) is None:
             statement.start_balance = Decimal(0)
         statement.start_date = datetime.combine(date_from, datetime.min.time())
@@ -394,11 +396,14 @@ class Journal(metaclass=PoolMeta):
 
         statement.end_balance = (
             statement.start_balance + sum(o.amount for o in origins))
-        statement.save()
         if origins:
             origins = sorted(origins, reverse=True)
             origins.sort(key=lambda o: o.date)
             self.set_number(origins)
+        if self.validation == 'number_of_lines':
+            statement.number_of_lines = len(list(statement.grouped_lines))
+        statement.save()
+        if origins:
             if self.search_suggestions:
                 with Transaction().set_context(queue_name=QUEUE_NAME):
                     for origin in origins:
