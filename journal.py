@@ -297,14 +297,16 @@ class Journal(metaclass=PoolMeta):
                 seen.update(o.id for o in exact)
                 seen.update(o.id for o, _ in candidates)
                 for match in exact:
-                    if match.state == 'registered':
-                        dates = {key: value for key, value in
-                            (incoming.information or {}).items()
-                            if key in {'booking_date', 'value_date'} and value
-                            and value != (match.information or {}).get(key)}
-                        if dates:
-                            Origin.write([match], {'information':
-                                {**(match.information or {}), **dates}})
+                    information = dict(match.information or {})
+                    for key, value in (incoming.information or {}).items():
+                        if key in {'booking_date', 'value_date'}:
+                            if match.state == 'registered' and value:
+                                information[key] = value
+                        elif key not in {'transaction_date',
+                                'remittance_information'}:
+                            information.setdefault(key, value)
+                    if information != (match.information or {}):
+                        Origin.write([match], {'information': information})
                     for candidate, differences in candidates:
                         self._link_review_origins(match, candidate, differences)
                 if review:

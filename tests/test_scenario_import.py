@@ -86,6 +86,8 @@ class TestStatementImport(unittest.TestCase):
                 repeated, [enriched])
             self.assertEqual(origins, [])
             journal.finish_import_statement(repeated, origins)
+            self.assertEqual(Origin(origin.id).information,
+                enriched['information'])
             self.assertEqual(repeated.state, 'posted')
             self.assertEqual(repeated.end_balance, Decimal('42.35'))
 
@@ -100,6 +102,8 @@ class TestStatementImport(unittest.TestCase):
 
             # New keys do not hide changed or missing original information.
             for information in [
+                    {**transaction['information'], 'creditor_name': 'Other',
+                        'debtor_name': 'Customer'},
                     {'remittance_information': 'Invoice 456',
                         'creditor_name': 'Supplier'},
                     {'creditor_name': 'Supplier'}]:
