@@ -53,7 +53,7 @@ class AccountStatementCommonTestCase(ModuleTestCase):
                 {root.id for root in roots})
 
             # A list selection may provide active_ids without active_id.
-            wizard = Wizard(session_id)
+            wizard = Wizard()
             origin = SimpleNamespace(company=company)
             with Transaction().set_context(active_ids=[42]), patch.object(
                     Origin, 'browse', return_value=[origin]) as browse:
