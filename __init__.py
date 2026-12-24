@@ -2,13 +2,14 @@
 # this repository contains the full copyright notices and license terms.
 from trytond.pool import Pool
 
-from . import account, account_bank, ir, journal, move, statement
+from . import account, account_bank, ir, journal, move, party, statement
 from . import statement_aeb43, statement_analytic
 
 
 def register():
     Pool.register(
         ir.ModelData,
+        account.Invoice,
         account.Move,
         account.MoveLine,
         account.Payment,
@@ -26,6 +27,7 @@ def register():
         statement.OriginCreateStamentLineStart,
         module='account_statement_common', type_='model')
     Pool.register(
+        party.Replace,
         statement.AddMultipleInvoices,
         statement.AddMultipleMoveLines,
         statement.LinkInvoice,

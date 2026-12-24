@@ -10,6 +10,18 @@ from trytond.transaction import Transaction
 from trytond.modules.currency.fields import Monetary
 
 
+class Invoice(metaclass=PoolMeta):
+    __name__ = 'account.invoice'
+
+    @classmethod
+    def paid(cls, invoices):
+        StatementLine = Pool().get('account.statement.line')
+        newly_paid = [i for i in invoices if i.state == 'posted']
+        super().paid(invoices)
+        if newly_paid:
+            StatementLine.remove_reconciled(newly_paid)
+
+
 class Move(metaclass=PoolMeta):
     __name__ = 'account.move'
 
@@ -82,35 +94,12 @@ class MoveLine(metaclass=PoolMeta):
     @classmethod
     def reconcile(cls, *lines_list, date=None, writeoff=None, description=None,
             delegate_to=None):
-        pool = Pool()
-        StatementLine = pool.get('account.statement.line')
-        StatementSuggest = pool.get('account.statement.origin.suggested.line')
-
-        # If are reocniling move lines that ara in some statement line related
-        # or some suggested lines related. Remove the statement or suggested.
-        lines = [line for lines in lines_list for line in lines]
-        domain = [
-            ('related_to', 'in', lines),
-            ('origin.state', '!=', 'posted'),
-            ]
-        statement_lines = Transaction().context.get(
-            'account_statement_lines', [])
-        if statement_lines:
-            domain.append(('id', 'not in', statement_lines))
-
-        statement_lines_to_remove = StatementLine.search(domain)
-        if statement_lines_to_remove:
-            StatementLine.delete(statement_lines_to_remove)
-
-        suggest_to_remove = StatementSuggest.search([
-                ('related_to', 'in', lines),
-                ('origin.state', '!=', 'posted'),
-                ])
-        if suggest_to_remove:
-            StatementSuggest.delete(suggest_to_remove)
-
-        return super().reconcile(*lines_list, date=date, writeoff=writeoff,
-            description=description, delegate_to=delegate_to)
+        StatementLine = Pool().get('account.statement.line')
+        reconciliations = super().reconcile(*lines_list, date=date,
+            writeoff=writeoff, description=description, delegate_to=delegate_to)
+        StatementLine.remove_reconciled([
+                line for lines in lines_list for line in lines])
+        return reconciliations
 
 
 class Payment(metaclass=PoolMeta):

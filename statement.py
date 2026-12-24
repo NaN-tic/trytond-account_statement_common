@@ -756,8 +756,17 @@ class Line(metaclass=PoolMeta):
     @classmethod
     def delete(cls, lines):
         cls.cancel_lines(lines)
-        cls.suggested_to_proposed(lines)
+        Origin = Pool().get('account.statement.origin')
+        origins = set()
+        if not Transaction().context.get('_skip_suggestion_refresh'):
+            origins = {line.origin.id for line in lines
+                if line.origin and line.origin.state == 'registered'
+                and (line.suggested_line or line.origin.suggested_lines)}
         super().delete(lines)
+        if origins:
+            # Never recreate a line the user has just removed.
+            Origin._search_suggestions(Origin.browse(origins),
+                refresh=True, auto_use=False)
 
     @classmethod
     def delete_move(cls, lines):
@@ -766,21 +775,21 @@ class Line(metaclass=PoolMeta):
 
     @classmethod
     def check_modification(cls, mode, lines, values=None, external=False):
-        try:
-            super().check_modification(mode, lines, values=values,
-                external=external)
-        except AccessError as e:
-            if 'msg_statement_line_delete_cancel_draft' in str(e):
-                pass
-
         if mode == 'delete':
+            # For the base statement check, a registered origin is editable
+            # like a draft statement. Do not change the caller's records.
+            lines = cls.browse(lines)
             for line in lines:
-                if line.statement_state in {'validated', 'posted'}:
+                if line.statement_state == 'registered':
+                    line.statement_state = 'draft'
+                elif line.statement_state in {'validated', 'posted'}:
                     raise AccessError(gettext(
                             'account_statement.'
                             'msg_statement_line_delete_cancel_draft',
                             line=line.rec_name,
-                            sale=line.statement.rec_name))
+                            statement=line.statement.rec_name))
+        super().check_modification(mode, lines, values=values,
+            external=external)
 
     def get_move_line(self):
         line = super().get_move_line()
@@ -842,11 +851,29 @@ class Line(metaclass=PoolMeta):
             line.save()
 
     @classmethod
-    def suggested_to_proposed(cls, lines):
-        OriginSuggestedLine = Pool().get('account.statement.origin.suggested.line')
-        suggested_lines = [line.suggested_line for line in lines
-            if line.suggested_line and line.suggested_line.state != 'proposed']
-        OriginSuggestedLine.propose(suggested_lines)
+    def remove_reconciled(cls, related):
+        if not related:
+            return
+        pool = Pool()
+        Origin = pool.get('account.statement.origin')
+        SuggestedLine = pool.get('account.statement.origin.suggested.line')
+        domain = [
+            ('related_to', 'in', related),
+            ('origin.state', '=', 'registered'),
+            ]
+        # The origin being posted is still registered during reconciliation.
+        posting = Transaction().context.get('account_statement_lines', [])
+        if posting:
+            domain.append(('origin', 'not in', [line.origin.id
+                        for line in cls.browse(posting) if line.origin]))
+        lines = cls.search(domain + [('show_paid_invoices', '=', False)])
+        origins = {line.origin.id for line in lines}
+        origins.update(s.origin.id for s in SuggestedLine.search(domain))
+        if lines:
+            with Transaction().set_context(_skip_suggestion_refresh=True):
+                cls.delete(lines)
+        if origins:
+            Origin._search_suggestions(Origin.browse(origins), refresh=True)
 
 
 class OriginReview(ModelSQL):
@@ -1245,8 +1272,6 @@ class Origin(Workflow, metaclass=PoolMeta):
         '''
         pool = Pool()
         StatementLine = pool.get('account.statement.line')
-        StatementSuggestion = pool.get(
-            'account.statement.origin.suggested.line')
         Move = pool.get('account.move')
         MoveLine = pool.get('account.move.line')
 
@@ -1307,50 +1332,22 @@ class Origin(Workflow, metaclass=PoolMeta):
             if move_lines:
                 MoveLine.save([x for x, _, _ in move_lines])
 
-        # Ensure that any related_to posted lines are not in another registered
-        # origin or suggested. Except for the paid invoice process or the
-        #  partial payment invoices.
-        if lines_to_check:
-            related_tos = []
-            line_ids = []
-            suggested_ids = []
-            for line in lines_to_check:
-                # returned recipt
-                if line.show_paid_invoices:
-                    continue
-                # partial payment. In this point the invoice is payed or
-                # partial payed, so the invoice.amount_to_pay >= 0.
-                if line.invoice and line.invoice_amount_to_pay != 0:
-                    continue
-                line_ids.append(line.id)
-                if line.related_to:
-                    related_tos.append(line.related_to)
-                if line.suggested_line:
-                    suggested_ids.append(line.suggested_line.id)
-            lines = StatementLine.search([
-                    ('related_to', 'in', related_tos),
-                    ('id', 'not in', line_ids),
+        # Invoice and move line references are handled by their paid and
+        # reconciliation hooks, so partial payments remain available.
+        related = [line.related_to for line in lines_to_check
+            if line.related_to and not line.show_paid_invoices
+            and not line.invoice and not line.move_line]
+        if related:
+            repeated = StatementLine.search([
+                    ('related_to', 'in', related),
                     ('show_paid_invoices', '=', False),
-                    ('origin', '!=', None),
-                    ])
-            lines_not_allowed = [l for l in lines if l.origin.state == 'posted']
-            lines_to_remove = [l for l in lines if l.origin.state != 'posted']
-            if lines_not_allowed:
-                raise AccessError(
-                    gettext('account_statement_common.'
+                    ('origin.state', '=', 'posted'),
+                    ], limit=1)
+            if repeated:
+                raise AccessError(gettext('account_statement_common.'
                         'msg_repeated_related_to_used',
-                        related_to=str(lines_not_allowed[0].related_to),
-                        origin=(lines_not_allowed[0].origin.rec_name
-                            if lines_not_allowed[0].origin else '')))
-            if lines_to_remove:
-                StatementLine.delete(lines_to_remove)
-
-            suggestions_to_remove = StatementSuggestion.search([
-                    ('related_to', 'in', related_tos),
-                    ('id', 'not in', suggested_ids),
-                    ])
-            if suggestions_to_remove:
-                StatementSuggestion.delete(suggestions_to_remove)
+                        related_to=str(repeated[0].related_to),
+                        origin=repeated[0].origin.rec_name))
         # Before reconcile ensure the moves are posted to avoid that some
         # possible estra moves, like writeoff, exchange, won't be posted.
         with Transaction().set_context(skip_move_validation=True):
@@ -1360,6 +1357,10 @@ class Origin(Workflow, metaclass=PoolMeta):
         # Reconcile at the end to avoid problems with the related_to lines
         if move_lines:
             StatementLine.reconcile(move_lines)
+        if related:
+            with Transaction().set_context(
+                    account_statement_lines=[l.id for l in lines_to_check]):
+                StatementLine.remove_reconciled(related)
         return moves
 
     def similar_parties_query(self, text):
@@ -2101,6 +2102,10 @@ class Origin(Workflow, metaclass=PoolMeta):
     @classmethod
     @ModelView.button
     def search_suggestions(cls, origins):
+        cls._search_suggestions(origins)
+
+    @classmethod
+    def _search_suggestions(cls, origins, *, refresh=False, auto_use=True):
         pool = Pool()
         SuggestedLine = pool.get('account.statement.origin.suggested.line')
         StatementLine = pool.get('account.statement.line')
@@ -2124,7 +2129,9 @@ class Origin(Workflow, metaclass=PoolMeta):
             lines = StatementLine.search([
                     ('suggested_line', 'in', suggestions)
                     ])
-            if lines:
+            if lines and refresh:
+                StatementLine.write(lines, {'suggested_line': None})
+            elif lines:
                 origins_name = ", ".join([x.origin.rec_name
                         for x in lines if x.origin])
                 raise AccessError(
@@ -2134,10 +2141,8 @@ class Origin(Workflow, metaclass=PoolMeta):
 
         SuggestedLine.delete(suggestions)
 
-        count = 0
         to_use = []
         for origin in origins:
-            count += 1
             if origin.pending_amount == ZERO:
                 continue
 
@@ -2151,10 +2156,11 @@ class Origin(Workflow, metaclass=PoolMeta):
             origin._suggest_combination_all()
             origin._suggest_sale()
 
+            origin.merge_suggestions()
+            if not auto_use:
+                continue
             ORIGIN_SIMILARITY = origin.statement.journal.get_weight(
                 'origin-similarity')
-
-            origin.merge_suggestions()
             best = SuggestedLine.search([
                     ('origin', '=', origin),
                     ('parent', '=', None),
@@ -2172,16 +2178,16 @@ class Origin(Workflow, metaclass=PoolMeta):
         if to_use:
             SuggestedLine.use(to_use)
 
-        max_suggestions = origin.journal.get_weight('max-suggestion-count')
-        # Trim remaining suggestions to a max of the best <max_suggestions>
+        # Trim remaining suggestions according to each origin's journal.
         origins_to_save = []
         for origin in origins:
+            max_suggestions = origin.journal.get_weight('max-suggestion-count')
             if len(origin.suggested_lines_tree) <= max_suggestions:
                 continue
             parent_suggestions = SuggestedLine.search([
                     ('origin', '=', origin),
                     ('parent', '=', None),
-                    ], order=[('weight', 'DESC')], limit=10)
+                    ], order=[('weight', 'DESC')], limit=max_suggestions)
             child_suggestions = SuggestedLine.search([
                     ('origin', '=', origin),
                     ('parent', 'in', [x.id for x in parent_suggestions]),
@@ -2453,8 +2459,6 @@ class Origin(Workflow, metaclass=PoolMeta):
     @classmethod
     def find_same_related_origin(cls, origins):
         pool = Pool()
-        StatementLine = pool.get('account.statement.line')
-        SuggestedLine = pool.get('account.statement.origin.suggested.line')
         try:
             Sale = pool.get('sale.sale')
         except KeyError:
@@ -2493,25 +2497,6 @@ class Origin(Workflow, metaclass=PoolMeta):
                         related_to=(related_to.rec_name
                             if not isinstance(related_to, str)
                             else related_to)))
-
-        lines = StatementLine.search([
-            ('related_to', 'in', relateds_to),
-            ('origin', 'not in', origins),
-            ('origin.state', '!=', 'posted'),
-            ('statement.state', '=', 'draft'),
-            ])
-        suggested_lines_to_delete = []
-        lines_to_delete = []
-        for line in lines:
-            values = relateds_to[line.related_to]
-            if ((values['amount'] >= 0 and values['diff'] - line.amount < 0)
-                    or (values['amount'] < 0
-                        and values['diff'] - line.amount > 0)):
-                lines_to_delete.append(line)
-                suggested_lines_to_delete.extend([line.suggested_line
-                        for line in lines if line.suggested_line])
-        StatementLine.delete(lines)
-        SuggestedLine.delete(suggested_lines_to_delete)
 
     @classmethod
     def search_rec_name(cls, name, clause):
@@ -3241,7 +3226,8 @@ class LinkInvoice(Wizard):
                     )
             line.amount = origin.amount
             lines.append(line)
-        StatementLine.delete(lines_to_delete)
+        with Transaction().set_context(_skip_suggestion_refresh=True):
+            StatementLine.delete(lines_to_delete)
         SuggestedLine.delete(suggestions_to_delete)
         StatementLine.save(lines)
 
