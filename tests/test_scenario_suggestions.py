@@ -211,6 +211,16 @@ class TestSuggestionsScenario(unittest.TestCase):
         self.assertEqual(line.amount, Decimal('200.00'))
         self.assertEqual(line.suggested_line.match_basis, 'reference')
 
+        # A manual deletion refreshes even the best match without applying it.
+        previous = set(s.id for s in origin2.suggested_lines)
+        line.delete()
+        origin2.reload()
+        self.assertFalse(origin2.lines)
+        self.assertTrue(origin2.suggested_lines)
+        self.assertTrue(previous.isdisjoint(s.id for s in origin2.suggested_lines))
+        self.assertIn(invoice, [s.related_to for s in origin2.suggested_lines])
+        self.assertEqual(origin1.lines[0].related_to, sale)
+
         origin3.click('search_suggestions')
         self.assertTrue(origin3.suggested_lines_tree)
         self.assertEqual(len(origin3.lines), 0)
