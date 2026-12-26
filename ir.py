@@ -68,7 +68,7 @@ class ModelData(metaclass=PoolMeta):
         field = Table('ir_model_field')
         connector_fields = [
             'aspsp_name', 'aspsp_country', 'synchronize_journal',
-            'enable_banking_session',
+            'enable_banking_session', 'enable_banking_session_expired',
             'enable_banking_session_allowed_bank_accounts', 'offset_days_to',
             'review_margin_days', 'review_start_date', 'reviewed_until',
             ]
