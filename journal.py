@@ -120,6 +120,19 @@ class JournalWeight(ModelSQL, ModelView):
         Journal._get_weight_cache.clear()
         return super().delete(records)
 
+    def get_rec_name(self, name):
+        parts = []
+        if self.type:
+            field = type(self).type
+            parts.append(field.translated().__get__(self, type(self)))
+        if self.journal:
+            parts.append(self.journal.rec_name)
+        return ' — '.join(parts) or super().get_rec_name(name)
+
+    @classmethod
+    def search_rec_name(cls, name, clause):
+        return [('journal.rec_name', *clause[1:])]
+
 
 class Journal(metaclass=PoolMeta):
     __name__ = 'account.statement.journal'
