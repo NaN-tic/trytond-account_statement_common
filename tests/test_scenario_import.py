@@ -93,23 +93,49 @@ class TestStatementImport(unittest.TestCase):
 
             # References from independent bank accounts must not collide.
             other = other_journal.create_import_statement(today, today)
+            tagged = dict(transaction, information={
+                **transaction['information'], 'tags': ['payment']})
             origins = other_journal.import_statement_transactions(
-                other, [transaction])
+                other, [tagged])
             other_journal.finish_import_statement(other, origins)
             self.assertEqual(len(origins), 1)
             self.assertEqual(Origin.search_count([
                 ('entry_reference', '=', 'external-1')]), 2)
 
+            # Dict storage removes duplicate tags. Recheck before numbering,
+            # keeping new information without creating a duplicate.
+            original, = origins
+            repeated = other_journal.create_import_statement(today, today)
+            normalized = dict(tagged, information={
+                **tagged['information'], 'tags': ['payment', 'payment'],
+                'creditor_name': 'Supplier'})
+            following = dict(transaction, entry_reference='external-2')
+            new, = other_journal.import_statement_transactions(
+                repeated, [normalized, following])
+            self.assertEqual(int(new.number), int(original.number) + 1)
+            self.assertEqual(new.entry_reference, 'external-2')
+            self.assertEqual(Origin.search_count([
+                ('entry_reference', '=', 'external-1')]), 2)
+            original = Origin(original.id)
+            self.assertEqual(original.information['creditor_name'], 'Supplier')
+            self.assertFalse(original.review_details)
+            other_journal.finish_import_statement(repeated, [new])
+
             # New keys do not hide changed or missing original information.
-            for information in [
-                    {**transaction['information'], 'creditor_name': 'Other',
+            for information, detail in [
+                    ({**transaction['information'], 'creditor_name': 'Other',
                         'debtor_name': 'Customer'},
-                    {'remittance_information': 'Invoice 456',
+                        "creditor_name: 'Supplier' → 'Other'"),
+                    ({'remittance_information': 'Invoice 456',
                         'creditor_name': 'Supplier'},
-                    {'creditor_name': 'Supplier'}]:
+                        "remittance_information: 'Invoice 123' → 'Invoice 456'"),
+                    ({'creditor_name': 'Supplier'},
+                        "remittance_information: 'Invoice 123' → ∅")]:
                 revised = journal.create_import_statement(today, today)
                 conflict, = journal.import_statement_transactions(revised,
                     [dict(transaction, information=information)])
                 self.assertEqual(conflict.review_state, 'discrepancy')
                 self.assertIn(origin, conflict.review_origins)
+                self.assertIn(detail, conflict.review_details)
+                self.assertIn(detail, Origin(origin.id).review_details)
                 journal.finish_import_statement(revised, [conflict])
