@@ -290,6 +290,22 @@ class Journal(metaclass=PoolMeta):
                             == origin.entry_reference)
                         or differences == ['entry_reference']):
                     candidates.append((origin, differences))
+            # Apply the Dict write/read conversions without inserting a
+            # temporary origin on an already registered statement.
+            if not exact and any(d == ['information'] for _, d in candidates):
+                field = Origin._fields['information']
+                values = {'id': incoming.id,
+                    'information': field.sql_format(incoming.information)}
+                incoming.information = field.get(
+                    [incoming.id], Origin, 'information', [values])[incoming.id]
+                previous, candidates = candidates, []
+                for origin, differences in previous:
+                    if 'information' in differences:
+                        differences = origin.review_differences(incoming)
+                    if differences:
+                        candidates.append((origin, differences))
+                    else:
+                        exact.append(origin)
             if review:
                 unmatched_new.difference_update(exact)
                 unmatched_new.difference_update(o for o, _ in candidates)
@@ -385,6 +401,15 @@ class Journal(metaclass=PoolMeta):
         labels = Origin.fields_get(differences)
         fields_changed = ', '.join(
             labels[name]['string'] for name in differences)
+        if 'information' in differences:
+            incoming = first.information or {}
+            changes = []
+            for key in second.review_information_differences(first):
+                old = second.information[key]
+                new = repr(incoming[key]) if key in incoming else '∅'
+                changes.append(f'{key}: {old!r} → {new}')
+            if changes:
+                fields_changed += ' (' + '; '.join(changes) + ')'
         for target, related in ((first, second), (second, first)):
             Origin.add_review_discrepancy(target, gettext(
                     'account_statement_common.msg_review_difference',

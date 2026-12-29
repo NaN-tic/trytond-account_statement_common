@@ -976,17 +976,20 @@ class Origin(Workflow, metaclass=PoolMeta):
         if value:
             return datetime.strptime(value, '%Y-%m-%d').date()
 
+    def review_information_differences(self, other):
+        "Return changed or missing keys, ignoring additional bank data."
+        incoming = other.information or {}
+        return [key for key, value in (self.information or {}).items()
+            if key not in {'booking_date', 'value_date', 'transaction_date'}
+            and (key not in incoming or incoming[key] != value)]
+
     def review_differences(self, other):
         differences = []
         for name in ('entry_reference', 'date', 'amount'):
             if getattr(self, name) != getattr(other, name):
                 differences.append(name)
         if self.information:
-            incoming = other.information or {}
-            if any(key not in incoming or incoming[key] != value
-                    for key, value in self.information.items()
-                    if key not in {'booking_date', 'value_date',
-                        'transaction_date'}):
+            if self.review_information_differences(other):
                 differences.append('information')
         elif (self.description or None) != (other.description or None):
             differences.append('description')
