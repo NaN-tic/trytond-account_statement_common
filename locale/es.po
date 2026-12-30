@@ -1089,3 +1089,48 @@ msgstr "Aplicar"
 msgctxt "wizard_button:statement.link.invoice,start,end:"
 msgid "Cancel"
 msgstr "Cancelar"
+
+msgctxt "field:account.statement.journal,similarity_threshold:"
+msgid "Similarity Threshold"
+msgstr "Umbral de similitud"
+
+msgctxt "field:account.statement.journal,statement_provider:"
+msgid "Synchronization Provider"
+msgstr "Proveedor de sincronización"
+
+msgctxt "field:account.statement.origin.suggested.line,name:"
+msgid "Name"
+msgstr "Nombre"
+
+msgctxt "field:account.statement.origin.suggested.line,similarity:"
+msgid "Similarity"
+msgstr "Similitud"
+
+msgctxt "model:account.statement.journal.weight,name:"
+msgid "Journal Weight"
+msgstr "Peso del diario"
+
+msgctxt "model:account.statement.origin.create_line.start,name:"
+msgid "Create Statement Lines from origins Start View"
+msgstr ""
+"Vista inicial de la creación de líneas de extracto a partir de los orígenes"
+
+msgctxt "model:account.statement.origin.multiple.invoices.start,name:"
+msgid "Add Multiple Invoices Start"
+msgstr "Inicio de la adición de varias facturas"
+
+msgctxt "model:account.statement.origin.multiple.move_lines.start,name:"
+msgid "Add Multiple Move Lines Start"
+msgstr "Inicio de la adición de varios apuntes"
+
+msgctxt "model:account.statement.origin.suggested.line,name:"
+msgid "Account Statement Origin Suggested Line"
+msgstr "Línea sugerida del origen del extracto"
+
+msgctxt "model:statement.link.invoice.start,name:"
+msgid "Link Invoice Start"
+msgstr "Inicio de la vinculación de facturas"
+
+msgctxt "selection:account.statement.journal,statement_provider:"
+msgid "Manual Import"
+msgstr "Importación manual"
