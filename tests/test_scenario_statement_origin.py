@@ -11,6 +11,7 @@ from trytond.modules.account.tests.tools import (
 from trytond.modules.account_invoice.tests.tools import (
     set_fiscalyear_invoice_sequences)
 from trytond.modules.company.tests.tools import create_company
+from trytond.modules.currency.tests.tools import get_currency
 from trytond.tests.test_tryton import drop_db
 from trytond.tests.tools import activate_modules, assertEqual
 
@@ -117,15 +118,24 @@ class Test(unittest.TestCase):
         journal_balance.save()
         statement = Statement(name='Duplicate origins', journal=journal_balance,
             start_balance=Decimal('100'), end_balance=Decimal('160'))
+        eur = get_currency('EUR')
         for amount in ('50', '-10', '20'):
             origin = statement.origins.new()
             origin.date = today
             origin.amount = Decimal(amount)
+            if amount == '20':
+                origin.second_currency = eur
+                origin.amount_second_currency = Decimal('40.00')
         statement.click('register')
         charge, remaining, income = sorted(statement.origins,
             key=lambda o: o.amount)
         for origin in (income, remaining):
             line = origin.lines.new()
+            if origin == remaining:
+                self.assertEqual(line.second_currency, eur)
+                self.assertEqual(line.amount_second_currency, Decimal('40.00'))
+                line.amount = Decimal('15.00')
+                self.assertEqual(line.amount_second_currency, Decimal('30.00'))
             line.account = expense
             line.amount = origin.amount
             origin.save()
@@ -147,6 +157,7 @@ class Test(unittest.TestCase):
         self.assertEqual(statement.state, 'posted')
 
         line, = remaining.lines
+        self.assertEqual(line.amount_second_currency, Decimal('40.00'))
         self.assertIsNotNone(line.move)
         Warning = Model.get('res.user.warning')
         with self.assertRaises(StatementValidateWarning) as warning:
