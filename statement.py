@@ -365,21 +365,30 @@ class Line(metaclass=PoolMeta):
         if self.origin:
             return self.origin.state
 
-    @fields.depends('origin', 'second_currency', 'related_to', 'amount',
-        'date', 'company_currency', '_parent_origin.second_currency')
-    def on_change_with_second_currency(self, name=None):
-        pool = Pool()
-        Currency = pool.get('currency.currency')
+    @fields.depends('origin', '_parent_origin.second_currency',
+        methods=['_update_amount_second_currency'])
+    def on_change_origin(self):
+        super().on_change_origin()
+        if self.origin:
+            self.second_currency = self.origin.second_currency
+            self._update_amount_second_currency()
 
-        if (self.origin and self.second_currency and not self.related_to
-                and self.amount and self.date):
-            with Transaction().set_context(date=self.date):
-                amount = Currency.compute(
-                    self.second_currency, self.amount, self.company_currency)
-            self.amount_second_currency = amount
+    @fields.depends('origin', '_parent_origin.currency', 'second_currency',
+        'related_to', 'amount', 'date')
+    def _update_amount_second_currency(self):
+        Currency = Pool().get('currency.currency')
+        if not self.origin or not self.second_currency or self.related_to:
+            return
+        if self.amount is None or not self.date or not self.origin.currency:
+            self.amount_second_currency = None
+            return
+        with Transaction().set_context(date=self.date):
+            self.amount_second_currency = Currency.compute(
+                self.origin.currency, self.amount, self.second_currency)
 
-        if self.origin and self.origin.second_currency:
-            return self.origin.second_currency
+    @fields.depends(methods=['_update_amount_second_currency'])
+    def on_change_date(self):
+        self._update_amount_second_currency()
 
     @fields.depends('account', methods=['payment_group'])
     def on_change_with_account_required(self, name=None):
@@ -482,7 +491,8 @@ class Line(metaclass=PoolMeta):
             super().on_change_party()
 
     @fields.depends('amount', 'account', 'origin', '_parent_origin.id',
-        methods=['invoice', 'move_line', 'invoice_amount_to_pay'])
+        methods=['invoice', 'move_line', 'invoice_amount_to_pay',
+            '_update_amount_second_currency'])
     def on_change_amount(self):
         if self.invoice:
             if self.invoice.account != self.account:
@@ -515,6 +525,7 @@ class Line(metaclass=PoolMeta):
             super().on_change_amount()
             if self.origin:
                 self.account = account
+                self._update_amount_second_currency()
 
     @fields.depends('account', methods=['move_line'])
     def on_change_account(self):
